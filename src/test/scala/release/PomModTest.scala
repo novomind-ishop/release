@@ -1128,7 +1128,8 @@ class PomModTest extends AssertionsForJUnit {
     val suggestions = Seq(
       Gav3("com.example", "library", "48x-SNAPSHOT") -> "48.13.0",
       // own module referenced with a scope/type that is not filtered as a self dependency
-      Gav3("com.example.app", "application-api", "48x-SNAPSHOT") -> "48.13.3")
+      Gav3("com.example.app", "application-api", "48x-SNAPSHOT") -> "48.13.3"
+    )
     val mod = withRepoForTests(srcPoms, repo)
     mod.applySuggestedVersionChanges(suggestions)
     mod.writeTo(srcPoms)
@@ -1142,13 +1143,17 @@ class PomModTest extends AssertionsForJUnit {
     Assert.assertEquals(
       """com.example.app:application:pom:48.13.4
         |+- com.example:library:jar:48.13.0:compile
-        |""".stripMargin, FileUtils.read(new File(srcPoms, "dep.tree")))
+        |""".stripMargin,
+      FileUtils.read(new File(srcPoms, "dep.tree"))
+    )
     Assert.assertEquals(
       """com.example.app:application-web:jar:48.13.4
         |+- com.example.app:application-api:zip:48.13.4:provided
         |+- com.example:library:jar:48.13.0:compile
         ||  +- com.example.health:library-health:jar:48.13.0:compile
-        |""".stripMargin, FileUtils.read(new File(srcPoms, "web/dep.tree")))
+        |""".stripMargin,
+      FileUtils.read(new File(srcPoms, "web/dep.tree"))
+    )
     val web = FileUtils.read(new File(srcPoms, "web/pom.xml"))
     Assert.assertTrue(web, web.contains("<version>48.13.0</version>"))
     Assert.assertFalse(web, web.contains("48.13.3"))

@@ -225,45 +225,55 @@ object PomChecker {
   private val path = Seq("plugin", "plugins", "build", "project")
 
   private[release] def checkRootFirstChildPropertiesVar(opts: Opts, childPomFiles: Seq[RawPomFile]): Unit = {
-    case class DepProps(dep: Dep, parentDep: Dep, properties: Map[String, String])
-
-    val allP: Seq[DepProps] = childPomFiles.flatMap(in => {
-      in.selfDep.map(s => {
-        DepProps(s, in.parentDep.getOrElse(s),
-          PomMod.createPropertyMap(in.document).view.filterKeys(key => !opts.skipProperties.contains(key)).toMap)
-      })
-    })
-
-    def ga(gav: Gav): String = Gav.format(Seq(gav.groupId, gav.artifactId, gav.version.getOrElse("")))
-
-    val depProps = Util.groupedFiltered(allP)
-    val depPropsMod = depProps.toList.map(in => {
-      val inner = in._2.filter(o => {
-        val a = ga(o.parentDep.gav())
-        val b = ga(in._1.dep.gav())
-        a == b
-      })
-      (in._1, inner)
-    }).filter(_._2 != Nil)
-      .map(in => {
-        val allPropsFromDocs: Seq[(String, String)] = in._2.flatMap(_.properties) ++ in._1.properties
-        val withRootProps: Seq[(String, String)] = Util.symmetricDiff(allPropsFromDocs, allPropsFromDocs.distinct)
-        val diff = withRootProps intersect allPropsFromDocs
-        if (diff.nonEmpty) {
-          (diff, (Seq(in._1) ++ in._2).map(_.dep.gav()))
-        } else {
-          (Nil, Nil)
-        }
-
-      }).filter(_._2 != Nil)
-
-    if (depPropsMod != Nil) {
-      throw new ValidationException("unnecessary/multiple property definition (move property to parent pom or remove from sub poms):\n" +
-        depPropsMod.map(in =>
-          "  " + in._1.map(t => "(" + t._1 + " -> " + t._2 + ")").mkString(", ") +
-            "\n      -> " + in._2.map(ga).mkString("\n      -> ")).mkString("\n"))
+    case class PomProperties(raw: RawPomFile, coordinates: String, parentCoordinates: Option[String],
+        properties: Map[String, String]) {
+      def path: String = {
+        val root = raw.file.toPath.toAbsolutePath.normalize()
+        root.relativize(raw.pomFile.toPath.toAbsolutePath.normalize()).toString.replace(File.separatorChar, '/')
+      }
     }
 
+    def coordinates(dep: Dep): String = Gav.format(Seq(dep.groupId, dep.artifactId, dep.version.getOrElse("")))
+
+    val poms = childPomFiles.flatMap(raw =>
+      raw.selfDep.map(dep =>
+        PomProperties(
+          raw,
+          coordinates(dep),
+          raw.parentDep.map(coordinates),
+          PomMod.createPropertyMap(raw.document).view.filterKeys(key => !opts.skipProperties.contains(key)).toMap
+        )
+      ))
+    val childrenByParent = poms.flatMap(pom => pom.parentCoordinates.map(_ -> pom)).groupMap(_._1)(_._2)
+    val messages = poms.flatMap(parent => {
+      val children = childrenByParent.getOrElse(parent.coordinates, Nil).filterNot(_ == parent)
+      val declarations = children.flatMap(child => child.properties.iterator.map(property => property -> child))
+      declarations.groupMap(_._1)(_._2).toSeq.sortBy(_._1).flatMap {
+        case ((name, value), definingModules) =>
+          val parentValue = parent.properties.get(name)
+          val action = parentValue match {
+            case Some(`value`) =>
+              Some(s"Keep the definition in ${parent.path} and remove it from the listed module POMs.")
+            case _ if definingModules.size < 2 =>
+              None
+            case Some(otherValue) =>
+              Some(s"${parent.path} defines $name = $otherValue. Remove the property where the parent value should apply.\n" +
+                s"    If the repeated overrides are intentional, use --skip-property $name.")
+            case None =>
+              Some("Remove the listed declarations if the setting is unused or already supplied by the parent.\n" +
+                s"    If all modules should use this value, define it under <properties> in ${parent.path} " +
+                "and remove the listed declarations.")
+          }
+          action.map { hint =>
+            val paths = definingModules.map(_.path).sorted.mkString(", ")
+            s"  $name = $value\n    Defined in $paths\n    $hint"
+          }
+      }
+    })
+
+    if (messages.nonEmpty) {
+      throw new ValidationException("Duplicate Maven property definitions\n" + messages.mkString("\n"))
+    }
   }
 
   def checkGavFormat(deps: Seq[ProjectMod.Dep], out: PrintStream): Unit = {

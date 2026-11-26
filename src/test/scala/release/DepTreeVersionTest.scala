@@ -35,7 +35,8 @@ class DepTreeVersionTest {
     Assert.assertEquals(Nil, PomMod.expandDepTreeVersionChanges(Nil, Seq(tree)))
     Assert.assertEquals(
       changes :+ (Gav3("com.example.extra", "classifier", Some("48x-SNAPSHOT")) -> "48.13.0"),
-      PomMod.expandDepTreeVersionChanges(changes, Seq(tree), Set(("com.example.health", "health"))))
+      PomMod.expandDepTreeVersionChanges(changes, Seq(tree), Set(("com.example.health", "health")))
+    )
   }
 
   @Test

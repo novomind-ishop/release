@@ -399,22 +399,19 @@ class PomCheckerTest extends AssertionsForJUnit {
     Assert.assertEquals(Map("p" -> "1", "valid" -> "1"), PomMod.createPropertyMap(root))
     Assert.assertEquals(Map("p" -> "1", "valid" -> "1"), PomMod.createPropertyMap(child))
 
-    TestHelper.assertException(
-      "unnecessary/multiple property definition (move property to parent pom or remove from sub poms):\n" +
-        "  (p -> 1)\n" +
-        "      -> very.long.groupid.any:a-parent:1.0.0-SNAPSHOT\n" +
-        "      -> any:a:1.0.0-SNAPSHOT",
-      classOf[ValidationException],
-      () => {
-        PomChecker.checkRootFirstChildPropertiesVar(Opts().copy(skipProperties = Seq("valid")), Seq(pomfile(root), pomfile(child)))
-      }
-    )
-
     val srcPoms: File = pomTestFile(temp, root).sub("a", child).create()
-    val msg = "unnecessary/multiple property definition (move property to parent pom or remove from sub poms):\n" +
-      "  (p -> 1), (valid -> 1)\n" +
-      "      -> very.long.groupid.any:a-parent:1.0.0-SNAPSHOT\n" +
-      "      -> any:a:1.0.0-SNAPSHOT"
+    val duplicateP = """Duplicate Maven property definitions
+                       |  p = 1
+                       |    Defined in a/pom.xml
+                       |    Keep the definition in pom.xml and remove it from the listed module POMs.""".stripMargin
+    TestHelper.assertException(duplicateP,
+      classOf[ValidationException],
+      () => PomModTest.withRepoForTests(srcPoms, Opts().newRepo, opts = Opts().copy(skipProperties = Seq("valid"))))
+
+    val msg = duplicateP + """
+                             |  valid = 1
+                             |    Defined in a/pom.xml
+                             |    Keep the definition in pom.xml and remove it from the listed module POMs.""".stripMargin
     TestHelper.assertException(msg,
       classOf[ValidationException],
       () => {
@@ -437,6 +434,9 @@ class PomCheckerTest extends AssertionsForJUnit {
         <module>a</module>
         <module>b</module>
       </modules>
+      <properties>
+        <shared>parent</shared>
+      </properties>
     </project>)
 
     val child0 = document(<project>
@@ -451,6 +451,7 @@ class PomCheckerTest extends AssertionsForJUnit {
       <version>1.0.0-SNAPSHOT</version>
       <properties>
         <p>1</p>
+        <shared>module</shared>
       </properties>
     </project>)
 
@@ -466,23 +467,23 @@ class PomCheckerTest extends AssertionsForJUnit {
       <version>1.0.0-SNAPSHOT</version>
       <properties>
         <p>1</p>
+        <shared>module</shared>
       </properties>
     </project>)
 
-    Assert.assertEquals(Map.empty, PomMod.createPropertyMap(root))
-    Assert.assertEquals(Map("p" -> "1"), PomMod.createPropertyMap(child0))
-    Assert.assertEquals(Map("p" -> "1"), PomMod.createPropertyMap(child1))
-
+    val srcPoms = pomTestFile(temp, root).sub("a", child0).sub("b", child1).create()
     TestHelper.assertException(
-      "unnecessary/multiple property definition (move property to parent pom or remove from sub poms):\n" +
-        "  (p -> 1)\n" +
-        "      -> any:a-parent:1.0.0-SNAPSHOT\n" +
-        "      -> any:a:1.0.0-SNAPSHOT\n" +
-        "      -> any:b:1.0.0-SNAPSHOT",
+      """Duplicate Maven property definitions
+        |  p = 1
+        |    Defined in a/pom.xml, b/pom.xml
+        |    Remove the listed declarations if the setting is unused or already supplied by the parent.
+        |    If all modules should use this value, define it under <properties> in pom.xml and remove the listed declarations.
+        |  shared = module
+        |    Defined in a/pom.xml, b/pom.xml
+        |    pom.xml defines shared = parent. Remove the property where the parent value should apply.
+        |    If the repeated overrides are intentional, use --skip-property shared.""".stripMargin,
       classOf[ValidationException],
-      () => {
-        PomChecker.checkRootFirstChildPropertiesVar(Opts(), Seq(pomfile(root), pomfile(child0), pomfile(child1)))
-      }
+      () => PomModTest.withRepoForTests(srcPoms, Opts().newRepo)
     )
   }
 
@@ -692,16 +693,14 @@ class PomCheckerTest extends AssertionsForJUnit {
     Assert.assertEquals(Map("p" -> "1"), PomMod.createPropertyMap(child0))
     Assert.assertEquals(Map.empty, PomMod.createPropertyMap(child1))
 
+    val srcPoms = pomTestFile(temp, root).sub("a", child0).sub("b", child1).create()
     TestHelper.assertException(
-      "unnecessary/multiple property definition (move property to parent pom or remove from sub poms):\n" +
-        "  (p -> 1)\n" +
-        "      -> very.long.groupid.any:a-parent:1.0.0-SNAPSHOT\n" +
-        "      -> any:a:1.0.0-SNAPSHOT\n" +
-        "      -> very.long.groupid.any:b:1.0.0-SNAPSHOT",
+      """Duplicate Maven property definitions
+        |  p = 1
+        |    Defined in a/pom.xml
+        |    Keep the definition in pom.xml and remove it from the listed module POMs.""".stripMargin,
       classOf[ValidationException],
-      () => {
-        PomChecker.checkRootFirstChildPropertiesVar(Opts(), Seq(pomfile(root), pomfile(child0), pomfile(child1)))
-      }
+      () => PomModTest.withRepoForTests(srcPoms, Opts().newRepo)
     )
   }
 
